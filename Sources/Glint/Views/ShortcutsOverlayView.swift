@@ -25,7 +25,7 @@ struct ShortcutsOverlayView: View {
         ]),
         ("Zoom, Transform & Playback", [
             ("+ / -  or  ⌘+ / ⌘-", "Zoom In / Zoom Out"),
-            ("0 / 1 / 2", "Fit / 100% / 200%"),
+            ("0 / W / 1 / 2", "Fit Window / Fit Width (Long Image) / 100% / 200%"),
             ("R / ⇧R", "Rotate 90° CW / CCW"),
             ("H / V", "Flip Horizontal / Vertical"),
             ("Space / K", "Play / Pause Video or Audio"),

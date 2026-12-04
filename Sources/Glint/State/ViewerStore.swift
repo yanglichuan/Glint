@@ -233,6 +233,82 @@ final class ViewerStore: ObservableObject {
         loadCurrentItem()
     }
 
+    func perform(_ action: KeyAction) {
+        pokeHUD()
+        switch action {
+        case .previousItem: selectPrevious()
+        case .nextItem: selectNext()
+        case .gridRowUp: selectByOffset(-4)
+        case .gridRowDown: selectByOffset(4)
+        case .scrollUp:
+            transform.offset.height += 320
+        case .scrollDown:
+            transform.offset.height -= 320
+        case .firstItem: selectFirst()
+        case .lastItem: selectLast()
+        case .jumpBackward: selectByOffset(-5)
+        case .jumpForward: selectByOffset(5)
+        case .openSelectedFromGrid: openSelectedFromGrid()
+        case .smartEscape: handleEscape()
+        case .toggleGrid:
+            withAnimation(.easeInOut(duration: 0.18)) {
+                viewMode = viewMode == .grid ? .single : .grid
+            }
+        case .focusSearch:
+            withAnimation(.easeInOut(duration: 0.18)) { viewMode = .grid }
+            isSearchFocused = true
+        case .toggleInspector: isInspectorVisible.toggle()
+        case .toggleFilmstrip:
+            withAnimation(.easeInOut(duration: 0.18)) { isFilmstripVisible.toggle() }
+        case .toggleColorLoupe:
+            guard currentItem?.kind == .image else { return }
+            isColorLoupeActive.toggle()
+            showToast(
+                icon: "eyedropper.halffull",
+                text: isColorLoupeActive ? "Color Loupe Active (Click to Copy Hex)" : "Color Loupe Off"
+            )
+        case .toggleAlwaysOnTop: toggleAlwaysOnTop()
+        case .toggleSlideshow: toggleSlideshow()
+        case .toggleShortcutsHelp:
+            withAnimation(.easeOut(duration: 0.16)) { isShortcutsHelpVisible.toggle() }
+        case .cycleTheme: cycleTheme()
+        case .toggleFullscreen: NSApp.keyWindow?.toggleFullScreen(nil)
+        case .filter(let kind):
+            setFilter(kind)
+            showToast(icon: kind.symbolName, text: "Filter: \(kind.title)")
+        case .fitWindow:
+            transform.fitToWindow()
+            showToast(icon: "arrow.up.left.and.arrow.down.right", text: "Fit to Window")
+        case .fitWidth:
+            transform.fitToWidth()
+            showToast(icon: "arrow.left.and.right", text: "Fit to Width (Scroll)")
+        case .actualSize:
+            transform.setActualSize()
+            showToast(icon: "1.magnifyingglass", text: "Actual Size (100%)")
+        case .zoom200:
+            transform.fitMode = .manual
+            transform.scale = 2.0
+            showToast(icon: "plus.magnifyingglass", text: "Zoom 200%")
+        case .zoomIn: transform.zoom(by: 1.25, currentEffectiveScale: 1.0)
+        case .zoomOut: transform.zoom(by: 0.8, currentEffectiveScale: 1.0)
+        case .rotateCW: transform.rotateClockwise()
+        case .rotateCCW: transform.rotateCounterClockwise()
+        case .flipHorizontal: transform.toggleFlipHorizontal()
+        case .flipVertical: transform.toggleFlipVertical()
+        case .togglePlayPause: togglePlayPause()
+        case .stepFrameBack: stepFrame(forward: false)
+        case .stepFrameForward: stepFrame(forward: true)
+        case .seekBack: seekRelative(seconds: -5)
+        case .seekForward: seekRelative(seconds: 5)
+        case .toggleMute: toggleMute()
+        case .copyPrimary: copyPrimaryToClipboard()
+        case .copyPath: copyPath()
+        case .copyFilename: copyFilename()
+        case .revealInFinder: revealInFinder()
+        case .moveToTrash: moveCurrentToTrash()
+        }
+    }
+
     /// Smart cascading Esc behavior: closes overlays -> resets zoom -> returns to Grid -> clears filter.
     func handleEscape() {
         if isShortcutsHelpVisible {
@@ -249,9 +325,14 @@ final class ViewerStore: ObservableObject {
             return
         }
         if viewMode == .single {
-            if currentItem?.kind == .image, !transform.isFitToWindow {
-                transform.fitToWindow()
-                showToast(icon: "arrow.up.left.and.arrow.down.right", text: "Fit to Window")
+            if currentItem?.kind == .image, transform.fitMode == .manual {
+                if let img = currentDecodedImage, ViewerTransform.isLongVerticalImage(pixelSize: img.pixelSize) {
+                    transform.fitToWidth()
+                    showToast(icon: "arrow.left.and.right", text: "Fit to Width")
+                } else {
+                    transform.fitToWindow()
+                    showToast(icon: "arrow.up.left.and.arrow.down.right", text: "Fit to Window")
+                }
                 return
             }
             if currentDirectory != nil {
@@ -332,6 +413,9 @@ final class ViewerStore: ObservableObject {
                 let decoded = await cache.fullImage(for: item.url)
                 guard !Task.isCancelled, let self else { return }
                 self.currentDecodedImage = decoded
+                if let decoded {
+                    self.transform = ViewerTransform.initial(for: decoded.pixelSize)
+                }
                 self.isLoadingCurrent = false
                 let meta = await Task.detached(priority: .utility) {
                     ImageDecoder.extractImageMetadata(from: item.url, decodedImage: decoded?.cgImage)

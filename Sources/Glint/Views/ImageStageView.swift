@@ -3,8 +3,8 @@ import CoreGraphics
 import GlintCore
 import SwiftUI
 
-/// High-performance AppKit-backed image stage with native trackpad pinch, scroll pan/zoom,
-/// animated GIF/WebP playback, rotation/flip, pixel grid, and interactive color loupe.
+/// High-performance AppKit-backed image stage with native trackpad pinch, silky 120fps viewport-cropped
+/// long-image scrolling (even for 78,000px screenshots), animated GIF/WebP, pixel grid, and color loupe.
 struct ImageStageView: View {
     @EnvironmentObject private var store: ViewerStore
     @State private var sampledHex: String?
@@ -44,40 +44,41 @@ struct ImageStageView: View {
             } else if store.isLoadingCurrent {
                 ProgressView()
                     .controlSize(.regular)
-                    .tint(.white.opacity(0.8))
+                    .tint(store.palette.accent)
             } else {
                 VStack(spacing: 10) {
                     Image(systemName: "photo.badge.exclamationmark")
                         .font(.system(size: 36, weight: .light))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(store.palette.secondaryText)
                     Text("Unable to decode image")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(store.palette.secondaryText)
                 }
             }
         }
     }
 
     private func colorLoupeBadge(hex: String, rgb: (r: Int, g: Int, b: Int)) -> some View {
-        HStack(spacing: 8) {
+        let p = store.palette
+        return HStack(spacing: 8) {
             Circle()
                 .fill(Color(red: Double(rgb.r) / 255, green: Double(rgb.g) / 255, blue: Double(rgb.b) / 255))
                 .frame(width: 18, height: 18)
-                .overlay(Circle().stroke(.white.opacity(0.6), lineWidth: 1))
+                .overlay(Circle().stroke(p.borderStroke, lineWidth: 1))
             VStack(alignment: .leading, spacing: 1) {
                 Text(hex)
                     .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(p.primaryText)
                 Text("RGB \(rgb.r), \(rgb.g), \(rgb.b)")
                     .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(p.secondaryText)
             }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(.white.opacity(0.18), lineWidth: 0.75))
-        .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(p.borderStroke, lineWidth: 0.75))
+        .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
     }
 }
 
@@ -111,7 +112,7 @@ private struct InteractiveImageCanvas: NSViewRepresentable {
     }
 }
 
-/// CoreGraphics-rendered NSView with 120Hz trackpad gestures, GIF animation, and pixel inspection.
+/// CoreGraphics-rendered NSView with viewport-cropped extreme-height support, gestures, and GIF playback.
 final class ImageCanvasNSView: NSView {
     var onTransformChange: ((ViewerTransform) -> Void)?
     var onHoverMove: ((CGPoint, String?, (r: Int, g: Int, b: Int)?) -> Void)?
@@ -128,7 +129,7 @@ final class ImageCanvasNSView: NSView {
     private var trackingAreaRef: NSTrackingArea?
 
     override var isFlipped: Bool { true }
-    override var acceptsFirstResponder: Bool { true }
+    override var acceptsFirstResponder: Bool { false }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -145,11 +146,12 @@ final class ImageCanvasNSView: NSView {
     func update(decodedImage: DecodedImage, transform: ViewerTransform, loupeActive: Bool) {
         let isNewImage = self.decodedImage?.cgImage !== decodedImage.cgImage
         self.decodedImage = decodedImage
-        self.transform = transform
+        self.transform = clampedTransform(transform, for: currentCGImage ?? decodedImage.cgImage)
         self.isLoupeActive = loupeActive
 
         if isNewImage {
             currentCGImage = decodedImage.cgImage
+            self.transform = clampedTransform(transform, for: decodedImage.cgImage)
             restartAnimationIfNeeded(decodedImage)
         }
         needsDisplay = true
@@ -187,30 +189,78 @@ final class ImageCanvasNSView: NSView {
         trackingAreaRef = area
     }
 
-    private func effectiveScale(for image: CGImage) -> CGFloat {
+    private func effectiveScale(for image: CGImage, using t: ViewerTransform? = nil) -> CGFloat {
+        let active = t ?? transform
         guard bounds.width > 1, bounds.height > 1 else { return 1.0 }
-        let imgW = CGFloat(transform.isQuarterTurn ? image.height : image.width)
-        let imgH = CGFloat(transform.isQuarterTurn ? image.width : image.height)
+        let imgW = CGFloat(active.isQuarterTurn ? image.height : image.width)
+        let imgH = CGFloat(active.isQuarterTurn ? image.width : image.height)
         guard imgW > 0, imgH > 0 else { return 1.0 }
-        let padding: CGFloat = 24
-        let availW = max(1, bounds.width - padding * 2)
-        let availH = max(1, bounds.height - padding * 2)
-        let fit = min(availW / imgW, availH / imgH, 1.0)
-        return transform.isFitToWindow ? fit : transform.scale
+
+        switch active.fitMode {
+        case .fitWindow:
+            let padding: CGFloat = 24
+            let availW = max(1, bounds.width - padding * 2)
+            let availH = max(1, bounds.height - padding * 2)
+            return min(availW / imgW, availH / imgH, 1.0)
+        case .fitWidth:
+            let targetWidth = min(max(320, bounds.width * 0.78), imgW * 2.0)
+            return min(targetWidth / imgW, 2.0)
+        case .manual:
+            return active.scale
+        }
+    }
+
+    /// Computes image draw rect in view coordinates (flipped: y=0 at top).
+    private func imageDisplayRect(for image: CGImage, using t: ViewerTransform? = nil) -> CGRect {
+        let active = t ?? transform
+        let scale = effectiveScale(for: image, using: active)
+        let drawW = CGFloat(image.width) * scale
+        let drawH = CGFloat(image.height) * scale
+
+        if active.fitMode == .fitWidth {
+            let originX = (bounds.width - drawW) / 2.0 + active.offset.width
+            let topMargin: CGFloat = 56
+            let originY = topMargin + active.offset.height
+            return CGRect(x: originX, y: originY, width: drawW, height: drawH)
+        }
+
+        let originX = bounds.midX - drawW / 2.0 + active.offset.width
+        let originY = bounds.midY - drawH / 2.0 + active.offset.height
+        return CGRect(x: originX, y: originY, width: drawW, height: drawH)
+    }
+
+    private func clampedTransform(_ t: ViewerTransform, for image: CGImage?) -> ViewerTransform {
+        guard let image, t.fitMode == .fitWidth, bounds.height > 1 else { return t }
+        var copy = t
+        let scale = effectiveScale(for: image, using: t)
+        let drawH = CGFloat(image.height) * scale
+        let topMargin: CGFloat = 56
+        let bottomMargin: CGFloat = 100
+        let minOffsetY = min(0, bounds.height - bottomMargin - topMargin - drawH)
+        copy.offset.height = min(0, max(minOffsetY, copy.offset.height))
+        return copy
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext, let image = currentCGImage else { return }
 
         let scale = effectiveScale(for: image)
-        let drawW = CGFloat(image.width) * scale
-        let drawH = CGFloat(image.height) * scale
+        let hasOrientationTransform = transform.rotationDegrees != 0
+            || transform.isFlippedHorizontal
+            || transform.isFlippedVertical
 
+        // Fast viewport-cropped path for huge / long images (e.g., 610 x 78,189 screenshots!)
+        if !hasOrientationTransform && (image.height > 4096 || image.width > 4096) {
+            drawViewportCropped(image: image, scale: scale, in: ctx)
+            return
+        }
+
+        let displayRect = imageDisplayRect(for: image)
         ctx.saveGState()
         ctx.interpolationQuality = scale >= 4.0 ? .none : .high
 
-        let centerX = bounds.midX + transform.offset.width
-        let centerY = bounds.midY + transform.offset.height
+        let centerX = displayRect.midX
+        let centerY = displayRect.midY
         ctx.translateBy(x: centerX, y: centerY)
         ctx.rotate(by: CGFloat(transform.rotationDegrees) * .pi / 180.0)
         ctx.scaleBy(
@@ -218,12 +268,52 @@ final class ImageCanvasNSView: NSView {
             y: transform.isFlippedVertical ? 1.0 : -1.0
         )
 
-        let targetRect = CGRect(x: -drawW / 2, y: -drawH / 2, width: drawW, height: drawH)
-        ctx.draw(image, in: targetRect)
+        let localRect = CGRect(
+            x: -displayRect.width / 2,
+            y: -displayRect.height / 2,
+            width: displayRect.width,
+            height: displayRect.height
+        )
+        ctx.draw(image, in: localRect)
 
         if transform.shouldShowPixelGrid {
-            drawPixelGrid(in: ctx, rect: targetRect, scale: scale, cols: image.width, rows: image.height)
+            drawPixelGrid(in: ctx, rect: localRect, scale: scale, cols: image.width, rows: image.height)
         }
+        ctx.restoreGState()
+    }
+
+    /// Crops only the visible pixel slice of massive images so 78,000px screenshots scroll at 120fps.
+    private func drawViewportCropped(image: CGImage, scale: CGFloat, in ctx: CGContext) {
+        let displayRect = imageDisplayRect(for: image)
+        let visibleViewRect = displayRect.intersection(bounds)
+        guard !visibleViewRect.isNull, visibleViewRect.width > 0, visibleViewRect.height > 0, scale > 0 else {
+            return
+        }
+
+        let srcX = max(0, Int(floor((visibleViewRect.minX - displayRect.minX) / scale)))
+        let srcY = max(0, Int(floor((visibleViewRect.minY - displayRect.minY) / scale)))
+        let srcMaxX = min(image.width, Int(ceil((visibleViewRect.maxX - displayRect.minX) / scale)))
+        let srcMaxY = min(image.height, Int(ceil((visibleViewRect.maxY - displayRect.minY) / scale)))
+        let srcW = max(1, srcMaxX - srcX)
+        let srcH = max(1, srcMaxY - srcY)
+
+        guard let slice = image.cropping(to: CGRect(x: srcX, y: srcY, width: srcW, height: srcH)) else {
+            return
+        }
+
+        let destRect = CGRect(
+            x: displayRect.minX + CGFloat(srcX) * scale,
+            y: displayRect.minY + CGFloat(srcY) * scale,
+            width: CGFloat(srcW) * scale,
+            height: CGFloat(srcH) * scale
+        )
+
+        ctx.saveGState()
+        ctx.interpolationQuality = scale >= 4.0 ? .none : .high
+        // Flip Y locally because NSView isFlipped == true while CGContext.draw expects bottom-up
+        ctx.translateBy(x: 0, y: destRect.minY + destRect.maxY)
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.draw(slice, in: destRect)
         ctx.restoreGState()
     }
 
@@ -259,13 +349,22 @@ final class ImageCanvasNSView: NSView {
     override func scrollWheel(with event: NSEvent) {
         guard let image = currentCGImage else { return }
         var next = transform
-        if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.option) || !event.hasPreciseScrollingDeltas {
-            let factor = event.scrollingDeltaY > 0 ? 1.12 : 0.89
+        let isZoomGesture = event.modifierFlags.contains(.command)
+            || event.modifierFlags.contains(.option)
+            || (!event.hasPreciseScrollingDeltas && next.fitMode != .fitWidth)
+
+        if isZoomGesture {
+            let factor: CGFloat = event.scrollingDeltaY > 0 ? 1.12 : 0.89
             next.zoom(by: factor, currentEffectiveScale: effectiveScale(for: image))
-        } else if !next.isFitToWindow {
+        } else if next.fitMode == .fitWidth {
+            let multiplier: CGFloat = event.hasPreciseScrollingDeltas ? 1.0 : 24.0
+            next.offset.height += event.scrollingDeltaY * multiplier
+            next = clampedTransform(next, for: image)
+        } else if next.fitMode == .manual {
             next.offset.width += event.scrollingDeltaX
             next.offset.height += event.scrollingDeltaY
         }
+
         transform = next
         needsDisplay = true
         onTransformChange?(next)
@@ -279,7 +378,13 @@ final class ImageCanvasNSView: NSView {
         }
         if event.clickCount == 2 {
             var next = transform
-            if next.isFitToWindow {
+            if let img = currentCGImage, ViewerTransform.isLongVerticalImage(pixelSize: CGSize(width: img.width, height: img.height)) {
+                if next.fitMode == .fitWidth {
+                    next.setActualSize()
+                } else {
+                    next.fitToWidth()
+                }
+            } else if next.fitMode == .fitWindow {
                 next.setActualSize()
             } else {
                 next.fitToWindow()
@@ -294,11 +399,14 @@ final class ImageCanvasNSView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard isDragging, !transform.isFitToWindow else { return }
+        guard isDragging, transform.fitMode != .fitWindow else { return }
         let local = convert(event.locationInWindow, from: nil)
         var next = transform
-        next.offset.width += local.x - lastDragPoint.x
+        if next.fitMode != .fitWidth {
+            next.offset.width += local.x - lastDragPoint.x
+        }
         next.offset.height += local.y - lastDragPoint.y
+        next = clampedTransform(next, for: currentCGImage)
         lastDragPoint = local
         transform = next
         needsDisplay = true
@@ -327,13 +435,9 @@ final class ImageCanvasNSView: NSView {
         let scale = effectiveScale(for: image)
         guard scale > 0 else { return nil }
 
-        let centerX = bounds.midX + transform.offset.width
-        let centerY = bounds.midY + transform.offset.height
-        let dx = (viewPoint.x - centerX) / scale
-        let dy = (viewPoint.y - centerY) / scale
-
-        let px = Int((dx + CGFloat(image.width) / 2.0).rounded(.down))
-        let py = Int((dy + CGFloat(image.height) / 2.0).rounded(.down))
+        let displayRect = imageDisplayRect(for: image)
+        let px = Int(((viewPoint.x - displayRect.minX) / scale).rounded(.down))
+        let py = Int(((viewPoint.y - displayRect.minY) / scale).rounded(.down))
         guard px >= 0, py >= 0, px < image.width, py < image.height else { return nil }
 
         guard let cropped = image.cropping(to: CGRect(x: px, y: py, width: 1, height: 1)) else { return nil }

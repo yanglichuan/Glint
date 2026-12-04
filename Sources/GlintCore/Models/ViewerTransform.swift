@@ -1,33 +1,68 @@
 import CoreGraphics
 import Foundation
 
-/// Pure value model for image viewport transform state (zoom, pan, rotation, flip).
+/// Viewport fitting strategy for images.
+public enum ImageFitMode: String, Equatable, Sendable {
+    case fitWindow
+    case fitWidth
+    case manual
+
+    public var badgeTitle: String {
+        switch self {
+        case .fitWindow: return "Fit"
+        case .fitWidth: return "Width"
+        case .manual: return "Manual"
+        }
+    }
+}
+
+/// Pure value model for image viewport transform state (zoom, pan, rotation, flip, long-image fit).
 public struct ViewerTransform: Equatable, Sendable {
     public static let minScale: CGFloat = 0.05
     public static let maxScale: CGFloat = 32.0
     public static let pixelGridThreshold: CGFloat = 8.0
+    public static let longImageAspectThreshold: CGFloat = 2.6
 
-    public var isFitToWindow: Bool
+    public var fitMode: ImageFitMode
     public var scale: CGFloat
     public var offset: CGSize
     public var rotationDegrees: Int
     public var isFlippedHorizontal: Bool
     public var isFlippedVertical: Bool
 
+    public var isFitToWindow: Bool {
+        get { fitMode == .fitWindow }
+        set { fitMode = newValue ? .fitWindow : .manual }
+    }
+
     public init(
-        isFitToWindow: Bool = true,
+        fitMode: ImageFitMode = .fitWindow,
         scale: CGFloat = 1.0,
         offset: CGSize = .zero,
         rotationDegrees: Int = 0,
         isFlippedHorizontal: Bool = false,
         isFlippedVertical: Bool = false
     ) {
-        self.isFitToWindow = isFitToWindow
+        self.fitMode = fitMode
         self.scale = Self.clampScale(scale)
         self.offset = offset
         self.rotationDegrees = Self.normalizeDegrees(rotationDegrees)
         self.isFlippedHorizontal = isFlippedHorizontal
         self.isFlippedVertical = isFlippedVertical
+    }
+
+    /// Detects tall screenshots / comics that should default to top-aligned Fit-to-Width scrolling.
+    public static func isLongVerticalImage(pixelSize: CGSize) -> Bool {
+        guard pixelSize.width > 0, pixelSize.height > 0 else { return false }
+        return (pixelSize.height / pixelSize.width) >= longImageAspectThreshold
+    }
+
+    /// Computes recommended initial transform for an image of `pixelSize`.
+    public static func initial(for pixelSize: CGSize) -> ViewerTransform {
+        if isLongVerticalImage(pixelSize: pixelSize) {
+            return ViewerTransform(fitMode: .fitWidth, scale: 1.0, offset: .zero)
+        }
+        return ViewerTransform(fitMode: .fitWindow, scale: 1.0, offset: .zero)
     }
 
     public static func clampScale(_ proposed: CGFloat) -> CGFloat {
@@ -44,25 +79,31 @@ public struct ViewerTransform: Equatable, Sendable {
     }
 
     public var shouldShowPixelGrid: Bool {
-        !isFitToWindow && scale >= Self.pixelGridThreshold
+        fitMode == .manual && scale >= Self.pixelGridThreshold
     }
 
     public mutating func zoom(by factor: CGFloat, currentEffectiveScale: CGFloat) {
         guard factor.isFinite, factor > 0 else { return }
-        let base = isFitToWindow ? currentEffectiveScale : scale
+        let base = (fitMode == .manual) ? scale : currentEffectiveScale
         let target = Self.clampScale(base * factor)
-        isFitToWindow = false
+        fitMode = .manual
         scale = target
     }
 
     public mutating func setActualSize() {
-        isFitToWindow = false
+        fitMode = .manual
         scale = 1.0
         offset = .zero
     }
 
     public mutating func fitToWindow() {
-        isFitToWindow = true
+        fitMode = .fitWindow
+        scale = 1.0
+        offset = .zero
+    }
+
+    public mutating func fitToWidth() {
+        fitMode = .fitWidth
         scale = 1.0
         offset = .zero
     }

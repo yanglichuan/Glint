@@ -7,7 +7,6 @@ import UniformTypeIdentifiers
 struct MainWindowView: View {
     @EnvironmentObject private var store: ViewerStore
     @State private var isDropTargeted = false
-    @State private var keyMonitor: Any?
 
     var body: some View {
         let p = store.palette
@@ -42,14 +41,11 @@ struct MainWindowView: View {
             }
         }
         .animation(.easeInOut(duration: 0.22), value: store.theme)
+        .preferredColorScheme(store.palette.colorScheme)
         .frame(minWidth: 760, minHeight: 500)
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted, perform: handleDrop)
         .onAppear {
-            installKeyMonitor()
             store.pokeHUD()
-        }
-        .onDisappear {
-            removeKeyMonitor()
         }
     }
 
@@ -129,13 +125,28 @@ struct MainWindowView: View {
                             .foregroundStyle(p.mutedText)
                     }
 
-                    if item.kind == .image, !store.transform.isFitToWindow {
-                        Text("\(Int((store.transform.scale * 100).rounded()))%")
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(p.accent.opacity(0.22), in: Capsule())
-                            .foregroundStyle(p.accent)
+                    if item.kind == .image, store.viewMode == .single {
+                        Button {
+                            switch store.transform.fitMode {
+                            case .fitWindow: store.perform(.fitWidth)
+                            case .fitWidth: store.perform(.actualSize)
+                            case .manual: store.perform(.fitWindow)
+                            }
+                        } label: {
+                            let label: String = switch store.transform.fitMode {
+                            case .fitWindow: "Fit"
+                            case .fitWidth: "Fit Width"
+                            case .manual: "\(Int((store.transform.scale * 100).rounded()))%"
+                            }
+                            Text(label)
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(p.accent.opacity(0.22), in: Capsule())
+                                .foregroundStyle(p.accent)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Click to cycle Fit / Fit Width (W) / 100% (1)")
                     }
                 }
                 .padding(.horizontal, 12)
@@ -339,268 +350,5 @@ struct MainWindowView: View {
             }
         }
         return true
-    }
-
-    // MARK: - Zero-Latency Keyboard Router
-
-    private func installKeyMonitor() {
-        removeKeyMonitor()
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            // Do not hijack typing inside a focused TextField
-            if let firstResponder = NSApp.keyWindow?.firstResponder, firstResponder is NSTextView {
-                if event.keyCode == 53 { // Escape exits search
-                    NSApp.keyWindow?.makeFirstResponder(nil)
-                    return nil
-                }
-                return event
-            }
-            return handleKeyEvent(event) ? nil : event
-        }
-    }
-
-    private func removeKeyMonitor() {
-        if let monitor = keyMonitor {
-            NSEvent.removeMonitor(monitor)
-            keyMonitor = nil
-        }
-    }
-
-    private func handleKeyEvent(_ event: NSEvent) -> Bool {
-        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
-        let rawChars = event.characters ?? ""
-
-        if mods == .command {
-            return handleCommandKey(chars: chars, keyCode: event.keyCode)
-        }
-        if mods == [.command, .shift], chars == "c" {
-            store.copyPath()
-            return true
-        }
-        if mods == [.command, .option], chars == "c" {
-            store.copyFilename()
-            return true
-        }
-        if mods == .option {
-            return handleOptionKey(chars: chars)
-        }
-        guard mods.isEmpty || mods == .shift else { return false }
-        return handlePlainKey(chars: chars, rawChars: rawChars, isShift: mods == .shift, keyCode: event.keyCode)
-    }
-
-    private func handleOptionKey(chars: String) -> Bool {
-        switch chars {
-        case "1": store.setFilter(.all); store.showToast(icon: "square.grid.2x2", text: "Filter: All"); return true
-        case "2": store.setFilter(.image); store.showToast(icon: "photo", text: "Filter: Images"); return true
-        case "3": store.setFilter(.video); store.showToast(icon: "film", text: "Filter: Videos"); return true
-        case "4": store.setFilter(.audio); store.showToast(icon: "music.note", text: "Filter: Audio"); return true
-        default: return false
-        }
-    }
-
-    private func handleCommandKey(chars: String, keyCode: UInt16) -> Bool {
-        switch chars {
-        case "c":
-            store.copyPrimaryToClipboard()
-            return true
-        case "f":
-            withAnimation(.easeInOut(duration: 0.18)) { store.viewMode = .grid }
-            store.isSearchFocused = true
-            return true
-        case "r":
-            store.revealInFinder()
-            return true
-        case "0":
-            store.transform.fitToWindow()
-            return true
-        case "1":
-            store.transform.setActualSize()
-            return true
-        case "2":
-            store.transform.isFitToWindow = false
-            store.transform.scale = 2.0
-            return true
-        case "=", "+":
-            store.transform.zoom(by: 1.25, currentEffectiveScale: 1.0)
-            return true
-        case "-":
-            store.transform.zoom(by: 0.8, currentEffectiveScale: 1.0)
-            return true
-        default:
-            if keyCode == 51 { // Cmd + Backspace -> Move to Trash
-                store.moveCurrentToTrash()
-                return true
-            }
-            if keyCode == 36 { // Cmd + Return -> Toggle Fullscreen
-                NSApp.keyWindow?.toggleFullScreen(nil)
-                return true
-            }
-            return false
-        }
-    }
-
-    private func handlePlainKey(chars: String, rawChars: String, isShift: Bool, keyCode: UInt16) -> Bool {
-        if rawChars == "?" {
-            withAnimation(.easeOut(duration: 0.16)) {
-                store.isShortcutsHelpVisible.toggle()
-            }
-            return true
-        }
-        switch keyCode {
-        case 123: // Left arrow
-            store.selectPrevious()
-            return true
-        case 124: // Right arrow
-            store.selectNext()
-            return true
-        case 126: // Up arrow
-            if store.viewMode == .grid {
-                store.selectByOffset(-4)
-                return true
-            }
-            store.selectPrevious()
-            return true
-        case 125: // Down arrow
-            if store.viewMode == .grid {
-                store.selectByOffset(4)
-                return true
-            }
-            store.selectNext()
-            return true
-        case 115: // Home
-            store.selectFirst()
-            return true
-        case 119: // End
-            store.selectLast()
-            return true
-        case 116: // Page Up
-            store.selectByOffset(-5)
-            return true
-        case 121: // Page Down
-            store.selectByOffset(5)
-            return true
-        case 36, 76: // Return / Enter
-            if store.viewMode == .grid {
-                store.openSelectedFromGrid()
-                return true
-            }
-            return false
-        case 49: // Space
-            if store.currentItem?.kind == .video || store.currentItem?.kind == .audio {
-                store.togglePlayPause()
-            } else {
-                withAnimation(.easeInOut(duration: 0.18)) {
-                    store.viewMode = store.viewMode == .grid ? .single : .grid
-                }
-            }
-            return true
-        case 53: // Escape -> Smart cascading back
-            store.handleEscape()
-            return true
-        default:
-            return handleLetterShortcut(chars, isShift: isShift)
-        }
-    }
-
-    private func handleLetterShortcut(_ chars: String, isShift: Bool) -> Bool {
-        switch chars {
-        case "a":
-            store.selectPrevious()
-            return true
-        case "d":
-            store.selectNext()
-            return true
-        case "[":
-            store.selectFirst()
-            return true
-        case "]":
-            store.selectLast()
-            return true
-        case "/":
-            withAnimation(.easeInOut(duration: 0.18)) { store.viewMode = .grid }
-            store.isSearchFocused = true
-            return true
-        case "c":
-            store.cycleTheme()
-            return true
-        case "g":
-            withAnimation(.easeInOut(duration: 0.18)) {
-                store.viewMode = store.viewMode == .grid ? .single : .grid
-            }
-            return true
-        case "i":
-            store.isInspectorVisible.toggle()
-            return true
-        case "f":
-            withAnimation(.easeInOut(duration: 0.18)) {
-                store.isFilmstripVisible.toggle()
-            }
-            return true
-        case "p":
-            if store.currentItem?.kind == .image {
-                store.isColorLoupeActive.toggle()
-                store.showToast(
-                    icon: "eyedropper.halffull",
-                    text: store.isColorLoupeActive ? "Color Loupe Active (Click to Copy Hex)" : "Color Loupe Off"
-                )
-                return true
-            }
-            return false
-        case "t":
-            store.toggleAlwaysOnTop()
-            return true
-        case "s":
-            store.toggleSlideshow()
-            return true
-        case "r":
-            if isShift {
-                store.transform.rotateCounterClockwise()
-            } else {
-                store.transform.rotateClockwise()
-            }
-            return true
-        case "h":
-            store.transform.toggleFlipHorizontal()
-            return true
-        case "v":
-            store.transform.toggleFlipVertical()
-            return true
-        case "0":
-            store.transform.fitToWindow()
-            return true
-        case "1":
-            store.transform.setActualSize()
-            return true
-        case "2":
-            store.transform.isFitToWindow = false
-            store.transform.scale = 2.0
-            return true
-        case "=", "+":
-            store.transform.zoom(by: 1.25, currentEffectiveScale: 1.0)
-            return true
-        case "-":
-            store.transform.zoom(by: 0.8, currentEffectiveScale: 1.0)
-            return true
-        case ",":
-            store.stepFrame(forward: false)
-            return true
-        case ".":
-            store.stepFrame(forward: true)
-            return true
-        case "j":
-            store.seekRelative(seconds: -5)
-            return true
-        case "k":
-            store.togglePlayPause()
-            return true
-        case "l":
-            store.seekRelative(seconds: 5)
-            return true
-        case "m":
-            store.toggleMute()
-            return true
-        default:
-            return false
-        }
     }
 }

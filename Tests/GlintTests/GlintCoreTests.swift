@@ -143,4 +143,64 @@ final class GlintCoreTests: XCTestCase {
         XCTAssertFalse(AppTheme.oledBlack.isLight)
         XCTAssertFalse(AppTheme.nordic.isLight)
     }
+
+    // MARK: - Long Image Auto-Detection & KeyActionRouter
+
+    func testLongVerticalImageDefaultsToFitWidth() {
+        let longScreenshot = CGSize(width: 610, height: 78189)
+        XCTAssertTrue(ViewerTransform.isLongVerticalImage(pixelSize: longScreenshot))
+        XCTAssertEqual(ViewerTransform.initial(for: longScreenshot).fitMode, .fitWidth)
+
+        let normalPhoto = CGSize(width: 1920, height: 1080)
+        XCTAssertFalse(ViewerTransform.isLongVerticalImage(pixelSize: normalPhoto))
+        XCTAssertEqual(ViewerTransform.initial(for: normalPhoto).fitMode, .fitWindow)
+    }
+
+    func testKeyActionRouterArrowKeysAndSmartContext() {
+        let singleFit = KeyRoutingContext(isGridMode: false, isPlayableMedia: false, isScrollableImage: false)
+        let singleLong = KeyRoutingContext(isGridMode: false, isPlayableMedia: false, isScrollableImage: true)
+        let gridCtx = KeyRoutingContext(isGridMode: true, isPlayableMedia: false, isScrollableImage: false)
+
+        // Left / Right arrows always navigate prev / next
+        XCTAssertEqual(
+            KeyActionRouter.route(keyCode: KeyActionRouter.keyLeftArrow, charactersIgnoringModifiers: "", rawCharacters: "", modifiers: [], context: singleFit),
+            .previousItem
+        )
+        XCTAssertEqual(
+            KeyActionRouter.route(keyCode: KeyActionRouter.keyRightArrow, charactersIgnoringModifiers: "", rawCharacters: "", modifiers: [], context: singleLong),
+            .nextItem
+        )
+
+        // Up / Down scroll on long images, move rows in grid
+        XCTAssertEqual(
+            KeyActionRouter.route(keyCode: KeyActionRouter.keyDownArrow, charactersIgnoringModifiers: "", rawCharacters: "", modifiers: [], context: singleLong),
+            .scrollDown
+        )
+        XCTAssertEqual(
+            KeyActionRouter.route(keyCode: KeyActionRouter.keyUpArrow, charactersIgnoringModifiers: "", rawCharacters: "", modifiers: [], context: gridCtx),
+            .gridRowUp
+        )
+
+        // Escape, Enter, W, C, ?
+        XCTAssertEqual(
+            KeyActionRouter.route(keyCode: KeyActionRouter.keyEscape, charactersIgnoringModifiers: "", rawCharacters: "", modifiers: [], context: singleFit),
+            .smartEscape
+        )
+        XCTAssertEqual(
+            KeyActionRouter.route(keyCode: KeyActionRouter.keyReturn, charactersIgnoringModifiers: "\r", rawCharacters: "\r", modifiers: [], context: gridCtx),
+            .openSelectedFromGrid
+        )
+        XCTAssertEqual(
+            KeyActionRouter.route(keyCode: 13, charactersIgnoringModifiers: "w", rawCharacters: "w", modifiers: [], context: singleFit),
+            .fitWidth
+        )
+        XCTAssertEqual(
+            KeyActionRouter.route(keyCode: 8, charactersIgnoringModifiers: "c", rawCharacters: "c", modifiers: [], context: singleFit),
+            .cycleTheme
+        )
+        XCTAssertEqual(
+            KeyActionRouter.route(keyCode: 44, charactersIgnoringModifiers: "/", rawCharacters: "?", modifiers: .shift, context: singleFit),
+            .toggleShortcutsHelp
+        )
+    }
 }
