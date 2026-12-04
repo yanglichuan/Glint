@@ -49,8 +49,8 @@ private struct FilmstripThumbCell: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(.white.opacity(0.08))
 
-            if let thumb {
-                Image(decorative: thumb, scale: 1.0)
+            if let resolved = thumb ?? store.cache.cachedThumbnail(for: item.url) {
+                Image(decorative: resolved, scale: 1.0)
                     .resizable()
                     .scaledToFill()
             } else {

@@ -3,6 +3,7 @@ import AVFoundation
 import CoreGraphics
 import Foundation
 import ImageIO
+import QuickLookThumbnailing
 
 /// Decoded image payload supporting both static images and animated GIF/WebP/APNG sequences.
 public struct DecodedImage: @unchecked Sendable {
@@ -26,11 +27,27 @@ public struct DecodedImage: @unchecked Sendable {
     }
 }
 
-/// Hardware-accelerated, off-main-thread ImageIO decoder and metadata/histogram extractor.
+/// Hardware-accelerated, non-blocking ImageIO + QuickLookThumbnailing decoder.
 public enum ImageDecoder {
     private static let maxAnimatedFrames = 240
 
-    /// Decodes a full-resolution image with immediate decompression so rendering is jitter-free.
+    /// Dedicated GCD queue so blocking C ImageIO calls NEVER starve Swift's cooperative thread pool.
+    private static let decodeQueue = DispatchQueue(
+        label: "com.yanglichuan.glint.decode",
+        qos: .userInitiated,
+        attributes: .concurrent
+    )
+
+    /// Decodes a full-resolution image off the cooperative pool with immediate decompression.
+    public static func decodeFullImageAsync(from url: URL) async -> DecodedImage? {
+        await withCheckedContinuation { continuation in
+            decodeQueue.async {
+                continuation.resume(returning: decodeFullImage(from: url))
+            }
+        }
+    }
+
+    /// Synchronous full-resolution decoder.
     public static func decodeFullImage(from url: URL) -> DecodedImage? {
         if url.pathExtension.lowercased() == "svg" {
             return decodeVectorFallback(from: url)
@@ -61,11 +78,22 @@ public enum ImageDecoder {
         return DecodedImage(cgImage: firstImage)
     }
 
-    /// Generates a fast, orientation-corrected thumbnail using ImageIO subsampling.
+    /// Ultra-fast thumbnail generator: uses macOS QuickLookThumbnailing (out-of-process, system-cached)
+    /// first, with non-blocking ImageIO / AVFoundation fallback.
     public static func decodeThumbnail(from url: URL, kind: MediaKind, maxPixelSize: Int = 320) async -> CGImage? {
+        // 1. Fast path: macOS QuickLookThumbnailing daemon (Finder-speed, out-of-process, handles huge PNG & MP4)
+        if let qlImage = await quickLookThumbnail(for: url, maxPixelSize: maxPixelSize) {
+            return qlImage
+        }
+
+        // 2. Fallback on dedicated GCD queue (never blocks Swift concurrency pool)
         switch kind {
         case .image:
-            return decodeImageThumbnail(from: url, maxPixelSize: maxPixelSize)
+            return await withCheckedContinuation { continuation in
+                decodeQueue.async {
+                    continuation.resume(returning: decodeImageThumbnail(from: url, maxPixelSize: maxPixelSize))
+                }
+            }
         case .video:
             return await decodeVideoThumbnail(from: url, maxPixelSize: maxPixelSize)
         case .audio:
@@ -73,8 +101,27 @@ public enum ImageDecoder {
         }
     }
 
-    /// Extracts EXIF, color profile, dimensions, and RGB luminance histogram for an image file.
-    public static func extractImageMetadata(from url: URL, decodedImage: CGImage?) -> MediaMetadata {
+    private static func quickLookThumbnail(for url: URL, maxPixelSize: Int) async -> CGImage? {
+        let size = CGSize(width: maxPixelSize, height: maxPixelSize)
+        let request = QLThumbnailGenerator.Request(
+            fileAt: url,
+            size: size,
+            scale: 2.0,
+            representationTypes: .thumbnail
+        )
+        return await withCheckedContinuation { continuation in
+            QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { rep, _ in
+                continuation.resume(returning: rep?.cgImage)
+            }
+        }
+    }
+
+    /// Extracts EXIF, color profile, and dimensions; histogram is optional so it is only computed lazily.
+    public static func extractImageMetadata(
+        from url: URL,
+        decodedImage: CGImage?,
+        includeHistogram: Bool = false
+    ) -> MediaMetadata {
         let source = CGImageSourceCreateWithURL(url as CFURL, nil)
         let properties = source.flatMap {
             CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any]
@@ -101,7 +148,7 @@ public enum ImageDecoder {
         let focal = (exif[kCGImagePropertyExifFocalLength] as? Double).map { String(format: "%.0f mm", $0) }
         let lens = exif[kCGImagePropertyExifLensModel] as? String
         let dateTaken = exif[kCGImagePropertyExifDateTimeOriginal] as? String
-        let histogram = decodedImage.flatMap { computeHistogram(for: $0) }
+        let histogram = includeHistogram ? decodedImage.flatMap { computeHistogram(for: $0) } : nil
 
         return MediaMetadata(
             pixelWidth: width,
@@ -219,9 +266,9 @@ public enum ImageDecoder {
         return "1/\(max(1, denominator))s"
     }
 
-    /// Computes a fast 64-bin RGB + luminance histogram by downsampling to 160x160.
+    /// Computes a fast 64-bin RGB + luminance histogram by downsampling to 128x128 (or cropped slice for huge images).
     public static func computeHistogram(for image: CGImage, bins: Int = 64) -> MediaMetadata.Histogram? {
-        let sampleSize = 160
+        let sampleSize = 128
         let bytesPerPixel = 4
         let bytesPerRow = sampleSize * bytesPerPixel
         var buffer = [UInt8](repeating: 0, count: sampleSize * bytesPerRow)
@@ -238,8 +285,16 @@ public enum ImageDecoder {
             return nil
         }
 
+        // For extreme-aspect images (e.g. 610 x 78,189), sample the top 4096px to keep histogram <2ms.
+        let sourceImage: CGImage
+        if image.height > 4096 {
+            sourceImage = image.cropping(to: CGRect(x: 0, y: 0, width: image.width, height: 4096)) ?? image
+        } else {
+            sourceImage = image
+        }
+
         context.interpolationQuality = .low
-        context.draw(image, in: CGRect(x: 0, y: 0, width: sampleSize, height: sampleSize))
+        context.draw(sourceImage, in: CGRect(x: 0, y: 0, width: sampleSize, height: sampleSize))
 
         var rBins = [Float](repeating: 0, count: bins)
         var gBins = [Float](repeating: 0, count: bins)

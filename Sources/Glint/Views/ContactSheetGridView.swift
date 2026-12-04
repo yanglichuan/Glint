@@ -176,8 +176,8 @@ private struct GridMediaCard: View {
                     .fill(p.surfaceFill)
                     .frame(height: 126)
                     .overlay {
-                        if let thumbnail {
-                            Image(decorative: thumbnail, scale: 1.0)
+                        if let resolved = thumbnail ?? store.cache.cachedThumbnail(for: item.url) {
+                            Image(decorative: resolved, scale: 1.0)
                                 .resizable()
                                 .scaledToFill()
                         } else {

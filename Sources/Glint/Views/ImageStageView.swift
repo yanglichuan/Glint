@@ -126,6 +126,9 @@ final class ImageCanvasNSView: NSView {
     private var isDragging = false
     private var lastDragPoint: CGPoint = .zero
     private var animationTask: Task<Void, Never>?
+    private var syncDebounceTask: Task<Void, Never>?
+    private var lastSyncedTransform: ViewerTransform?
+    private var lastHoverPokeTime: CFAbsoluteTime = 0
     private var trackingAreaRef: NSTrackingArea?
 
     override var isFlipped: Bool { true }
@@ -141,20 +144,40 @@ final class ImageCanvasNSView: NSView {
 
     deinit {
         animationTask?.cancel()
+        syncDebounceTask?.cancel()
     }
 
     func update(decodedImage: DecodedImage, transform: ViewerTransform, loupeActive: Bool) {
         let isNewImage = self.decodedImage?.cgImage !== decodedImage.cgImage
         self.decodedImage = decodedImage
-        self.transform = clampedTransform(transform, for: currentCGImage ?? decodedImage.cgImage)
         self.isLoupeActive = loupeActive
 
         if isNewImage {
             currentCGImage = decodedImage.cgImage
             self.transform = clampedTransform(transform, for: decodedImage.cgImage)
+            lastSyncedTransform = self.transform
             restartAnimationIfNeeded(decodedImage)
+            needsDisplay = true
+        } else if transform != lastSyncedTransform {
+            // External change (e.g. keyboard shortcut 0/1/W/R/H/V/↑/↓)
+            self.transform = clampedTransform(transform, for: currentCGImage ?? decodedImage.cgImage)
+            lastSyncedTransform = self.transform
+            needsDisplay = true
         }
-        needsDisplay = true
+    }
+
+    private func emitTransformDebounced(_ next: ViewerTransform, immediate: Bool = false) {
+        lastSyncedTransform = next
+        syncDebounceTask?.cancel()
+        if immediate {
+            onTransformChange?(next)
+            return
+        }
+        syncDebounceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled, let self else { return }
+            self.onTransformChange?(next)
+        }
     }
 
     private func restartAnimationIfNeeded(_ decoded: DecodedImage) {
@@ -343,7 +366,7 @@ final class ImageCanvasNSView: NSView {
         next.zoom(by: 1.0 + event.magnification, currentEffectiveScale: current)
         transform = next
         needsDisplay = true
-        onTransformChange?(next)
+        emitTransformDebounced(next)
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -367,7 +390,7 @@ final class ImageCanvasNSView: NSView {
 
         transform = next
         needsDisplay = true
-        onTransformChange?(next)
+        emitTransformDebounced(next)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -391,7 +414,7 @@ final class ImageCanvasNSView: NSView {
             }
             transform = next
             needsDisplay = true
-            onTransformChange?(next)
+            emitTransformDebounced(next, immediate: true)
             return
         }
         isDragging = true
@@ -410,7 +433,7 @@ final class ImageCanvasNSView: NSView {
         lastDragPoint = local
         transform = next
         needsDisplay = true
-        onTransformChange?(next)
+        emitTransformDebounced(next)
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -419,9 +442,15 @@ final class ImageCanvasNSView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         let local = convert(event.locationInWindow, from: nil)
-        if isLoupeActive, let sampled = samplePixel(at: local) {
-            onHoverMove?(local, sampled.hex, (sampled.r, sampled.g, sampled.b))
-        } else {
+        if isLoupeActive {
+            if let sampled = samplePixel(at: local) {
+                onHoverMove?(local, sampled.hex, (sampled.r, sampled.g, sampled.b))
+            }
+            return
+        }
+        let now = CFAbsoluteTimeGetCurrent()
+        if now - lastHoverPokeTime > 0.35 {
+            lastHoverPokeTime = now
             onHoverMove?(local, nil, nil)
         }
     }

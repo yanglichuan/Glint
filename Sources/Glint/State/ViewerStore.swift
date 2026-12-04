@@ -33,7 +33,13 @@ final class ViewerStore: ObservableObject {
     @Published private(set) var currentMetadata: MediaMetadata?
     @Published private(set) var isLoadingCurrent: Bool = false
 
-    @Published var isInspectorVisible: Bool = false
+    @Published var isInspectorVisible: Bool = false {
+        didSet {
+            if isInspectorVisible {
+                loadHistogramIfNeeded()
+            }
+        }
+    }
     @Published var isFilmstripVisible: Bool = true
     @Published var isHUDVisible: Bool = true
     @Published var isAlwaysOnTop: Bool = false
@@ -251,8 +257,10 @@ final class ViewerStore: ObservableObject {
         case .openSelectedFromGrid: openSelectedFromGrid()
         case .smartEscape: handleEscape()
         case .toggleGrid:
+            let enteringGrid = viewMode != .grid
+            if enteringGrid { cache.cancelPrefetching() }
             withAnimation(.easeInOut(duration: 0.18)) {
-                viewMode = viewMode == .grid ? .single : .grid
+                viewMode = enteringGrid ? .grid : .single
             }
         case .focusSearch:
             withAnimation(.easeInOut(duration: 0.18)) { viewMode = .grid }
@@ -338,6 +346,7 @@ final class ViewerStore: ObservableObject {
             if currentDirectory != nil {
                 activePlayer?.pause()
                 isPlaying = false
+                cache.cancelPrefetching()
                 withAnimation(.easeInOut(duration: 0.18)) {
                     viewMode = .grid
                 }
@@ -404,12 +413,39 @@ final class ViewerStore: ObservableObject {
         let cache = self.cache
         let snapshotItems = self.items
         let snapshotIndex = self.selectedIndex
+        let shouldPrefetch = (viewMode == .single)
+        let wantsHistogram = isInspectorVisible
+
+        if !shouldPrefetch {
+            cache.cancelPrefetching()
+        }
 
         switch item.kind {
         case .image:
+            // Fast synchronous cache hit: 0ms switch with zero spinner flash!
+            if let cached = cache.cachedFullImage(for: item.url) {
+                currentDecodedImage = cached
+                transform = ViewerTransform.initial(for: cached.pixelSize)
+                isLoadingCurrent = false
+                if shouldPrefetch {
+                    cache.prefetchNeighbors(around: snapshotIndex, in: snapshotItems)
+                }
+                loadTask = Task { [weak self] in
+                    let meta = await Task.detached(priority: .utility) {
+                        ImageDecoder.extractImageMetadata(
+                            from: item.url,
+                            decodedImage: cached.cgImage,
+                            includeHistogram: wantsHistogram
+                        )
+                    }.value
+                    guard !Task.isCancelled, let self else { return }
+                    self.currentMetadata = meta
+                }
+                return
+            }
+
             isLoadingCurrent = true
             loadTask = Task { [weak self] in
-                await cache.prefetchNeighbors(around: snapshotIndex, in: snapshotItems)
                 let decoded = await cache.fullImage(for: item.url)
                 guard !Task.isCancelled, let self else { return }
                 self.currentDecodedImage = decoded
@@ -417,8 +453,15 @@ final class ViewerStore: ObservableObject {
                     self.transform = ViewerTransform.initial(for: decoded.pixelSize)
                 }
                 self.isLoadingCurrent = false
+                if shouldPrefetch {
+                    cache.prefetchNeighbors(around: snapshotIndex, in: snapshotItems)
+                }
                 let meta = await Task.detached(priority: .utility) {
-                    ImageDecoder.extractImageMetadata(from: item.url, decodedImage: decoded?.cgImage)
+                    ImageDecoder.extractImageMetadata(
+                        from: item.url,
+                        decodedImage: decoded?.cgImage,
+                        includeHistogram: wantsHistogram
+                    )
                 }.value
                 guard !Task.isCancelled else { return }
                 self.currentMetadata = meta
@@ -429,11 +472,30 @@ final class ViewerStore: ObservableObject {
             isLoadingCurrent = false
             setupPlayer(for: item)
             loadTask = Task { [weak self] in
-                await cache.prefetchNeighbors(around: snapshotIndex, in: snapshotItems)
+                if shouldPrefetch {
+                    cache.prefetchNeighbors(around: snapshotIndex, in: snapshotItems)
+                }
                 let meta = await AVMetadataLoader.loadMetadata(for: item)
                 guard !Task.isCancelled, let self else { return }
                 self.currentMetadata = meta
             }
+        }
+    }
+
+    private func loadHistogramIfNeeded() {
+        guard let item = currentItem,
+              item.kind == .image,
+              currentMetadata?.histogram == nil,
+              let cg = currentDecodedImage?.cgImage else {
+            return
+        }
+        let targetURL = item.url
+        Task { [weak self] in
+            let meta = await Task.detached(priority: .utility) {
+                ImageDecoder.extractImageMetadata(from: targetURL, decodedImage: cg, includeHistogram: true)
+            }.value
+            guard let self, self.currentItem?.url == targetURL else { return }
+            self.currentMetadata = meta
         }
     }
 
