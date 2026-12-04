@@ -68,12 +68,18 @@ struct MainWindowView: View {
                 EmptyDropView(isDropTargeted: isDropTargeted)
             }
 
+            if store.viewMode == .single, store.items.count > 1, store.isHUDVisible {
+                edgeNavigationArrows
+                    .zIndex(10)
+            }
+
             if store.currentDirectory != nil {
                 VStack(spacing: 0) {
                     if store.isHUDVisible || store.viewMode == .grid {
                         floatingTopBar
                             .padding(.top, 10)
                             .padding(.horizontal, 14)
+                            .onHover { store.setHUDHover($0) }
                             .transition(.opacity.combined(with: .move(edge: .top)))
                     }
                     Spacer()
@@ -84,10 +90,7 @@ struct MainWindowView: View {
                             .transition(.opacity.combined(with: .move(edge: .bottom)))
                     }
                 }
-            }
-
-            if store.viewMode == .single, store.items.count > 1, store.isHUDVisible {
-                edgeNavigationArrows
+                .zIndex(20)
             }
         }
         .onContinuousHover { phase in

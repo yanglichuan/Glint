@@ -36,6 +36,7 @@ struct VideoStageView: View {
                 cinemaControlBar
                     .padding(.horizontal, 24)
                     .padding(.bottom, store.isFilmstripVisible ? 96 : 24)
+                    .onHover { store.setHUDHover($0) }
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }

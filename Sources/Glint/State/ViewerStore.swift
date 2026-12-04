@@ -42,6 +42,7 @@ final class ViewerStore: ObservableObject {
     }
     @Published var isFilmstripVisible: Bool = true
     @Published var isHUDVisible: Bool = true
+    private var hudHoverCount: Int = 0
     @Published var isAlwaysOnTop: Bool = false
     @Published var isColorLoupeActive: Bool = false
     @Published var isSlideshowRunning: Bool = false
@@ -730,6 +731,18 @@ final class ViewerStore: ObservableObject {
         }
     }
 
+    func setHUDHover(_ hovering: Bool) {
+        hudHoverCount = max(0, hudHoverCount + (hovering ? 1 : -1))
+        if hudHoverCount > 0 {
+            hudHideTask?.cancel()
+            if !isHUDVisible {
+                withAnimation(.easeOut(duration: 0.16)) { isHUDVisible = true }
+            }
+        } else {
+            pokeHUD()
+        }
+    }
+
     func pokeHUD() {
         if !isHUDVisible {
             withAnimation(.easeOut(duration: 0.18)) {
@@ -737,11 +750,11 @@ final class ViewerStore: ObservableObject {
             }
         }
         hudHideTask?.cancel()
-        guard viewMode == .single, !isInspectorVisible, !isSearchFocused else { return }
+        guard viewMode == .single, !isInspectorVisible, !isSearchFocused, hudHoverCount == 0 else { return }
         hudHideTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(3.0))
+            try? await Task.sleep(for: .seconds(3.5))
             guard !Task.isCancelled, let self else { return }
-            if self.viewMode == .single && !self.isInspectorVisible && !self.isSearchFocused {
+            if self.viewMode == .single && !self.isInspectorVisible && !self.isSearchFocused && self.hudHoverCount == 0 {
                 withAnimation(.easeInOut(duration: 0.35)) {
                     self.isHUDVisible = false
                 }

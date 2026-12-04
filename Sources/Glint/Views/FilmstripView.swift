@@ -10,12 +10,13 @@ struct FilmstripView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 8) {
                     ForEach(Array(store.items.enumerated()), id: \.element.id) { index, item in
-                        FilmstripThumbCell(item: item, isSelected: index == store.selectedIndex)
-                            .id(item.id)
-                            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .onTapGesture {
-                                store.select(index: index)
-                            }
+                        Button {
+                            store.select(index: index)
+                        } label: {
+                            FilmstripThumbCell(item: item, isSelected: index == store.selectedIndex)
+                        }
+                        .buttonStyle(.plain)
+                        .id(item.id)
                     }
                 }
                 .padding(.horizontal, 14)
@@ -28,6 +29,9 @@ struct FilmstripView: View {
                     .stroke(store.palette.borderStroke, lineWidth: 0.75)
             )
             .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
+            .onHover { hovering in
+                store.setHUDHover(hovering)
+            }
             .onChange(of: store.selectedIndex) { _, _ in
                 if let activeID = store.currentItem?.id {
                     withAnimation(.easeOut(duration: 0.2)) {
