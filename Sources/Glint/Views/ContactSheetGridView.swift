@@ -5,6 +5,8 @@ import SwiftUI
 struct ContactSheetGridView: View {
     @EnvironmentObject private var store: ViewerStore
     @FocusState private var isSearchFieldFocused: Bool
+    @State private var lastTapIndex: Int?
+    @State private var lastTapTime: CFAbsoluteTime = 0
     private let columns = [GridItem(.adaptive(minimum: 156, maximum: 220), spacing: 14)]
 
     var body: some View {
@@ -33,11 +35,13 @@ struct ContactSheetGridView: View {
                                 item: item,
                                 isSelected: index == store.selectedIndex
                             )
-                            .onTapGesture(count: 2) {
-                                store.select(index: index, switchToSingle: true)
-                            }
+                            .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
                             .onTapGesture {
-                                store.select(index: index, switchToSingle: false)
+                                let now = CFAbsoluteTimeGetCurrent()
+                                let isDoubleTap = (lastTapIndex == index) && (now - lastTapTime < 0.35)
+                                lastTapIndex = index
+                                lastTapTime = now
+                                store.select(index: index, switchToSingle: isDoubleTap)
                             }
                             .contextMenu {
                                 mediaContextMenu(for: item, index: index)

@@ -123,7 +123,7 @@ final class GlintAppDelegate: NSObject, NSApplicationDelegate {
         window.title = "Glint"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
-        window.isMovableByWindowBackground = true
+        window.isMovableByWindowBackground = false
         window.minSize = NSSize(width: 760, height: 500)
         window.collectionBehavior = [.fullScreenPrimary]
         window.center()

@@ -283,6 +283,7 @@ struct MainWindowView: View {
                 .foregroundStyle(isActive ? p.accent : p.primaryText.opacity(0.85))
                 .frame(width: 28, height: 26)
                 .background(isActive ? p.accent.opacity(0.18) : .clear, in: Circle())
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .help(help)
@@ -308,6 +309,7 @@ struct MainWindowView: View {
                 .frame(width: 38, height: 38)
                 .background(.ultraThinMaterial, in: Circle())
                 .overlay(Circle().stroke(p.borderStroke, lineWidth: 0.75))
+                .contentShape(Circle())
                 .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
         }
         .buttonStyle(.plain)

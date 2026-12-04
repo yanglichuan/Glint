@@ -12,6 +12,7 @@ struct FilmstripView: View {
                     ForEach(Array(store.items.enumerated()), id: \.element.id) { index, item in
                         FilmstripThumbCell(item: item, isSelected: index == store.selectedIndex)
                             .id(item.id)
+                            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                             .onTapGesture {
                                 store.select(index: index)
                             }
