@@ -10,6 +10,7 @@ struct VideoStageView: View {
     @State private var duration: Double = 0
     @State private var isScrubbing = false
     @State private var timeObserver: Any?
+    @State private var observedPlayer: AVPlayer?
 
     private let rates: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
 
@@ -162,6 +163,7 @@ struct VideoStageView: View {
     private func attachTimeObserver(to player: AVPlayer) {
         detachTimeObserver()
         let interval = CMTime(seconds: 0.08, preferredTimescale: 600)
+        observedPlayer = player
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { time in
             Task { @MainActor in
                 guard !isScrubbing else { return }
@@ -177,8 +179,9 @@ struct VideoStageView: View {
 
     private func detachTimeObserver() {
         if let observer = timeObserver {
-            store.activePlayer?.removeTimeObserver(observer)
+            observedPlayer?.removeTimeObserver(observer)
             timeObserver = nil
+            observedPlayer = nil
         }
     }
 }

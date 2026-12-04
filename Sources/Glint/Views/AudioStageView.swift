@@ -10,6 +10,7 @@ struct AudioStageView: View {
     @State private var duration: Double = 0
     @State private var isScrubbing = false
     @State private var timeObserver: Any?
+    @State private var observedPlayer: AVPlayer?
 
     private var accentColor: Color {
         guard let rgb = artworkInfo?.accentRGB else {
@@ -262,6 +263,7 @@ struct AudioStageView: View {
     private func attachTimeObserver(to player: AVPlayer) {
         detachTimeObserver()
         let interval = CMTime(seconds: 0.1, preferredTimescale: 600)
+        observedPlayer = player
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { time in
             Task { @MainActor in
                 guard !isScrubbing else { return }
@@ -277,8 +279,9 @@ struct AudioStageView: View {
 
     private func detachTimeObserver() {
         if let observer = timeObserver {
-            store.activePlayer?.removeTimeObserver(observer)
+            observedPlayer?.removeTimeObserver(observer)
             timeObserver = nil
+            observedPlayer = nil
         }
     }
 }
