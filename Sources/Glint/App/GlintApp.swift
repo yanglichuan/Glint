@@ -120,9 +120,10 @@ struct GlintApp: App {
         WindowGroup {
             MainWindowView()
                 .environmentObject(store)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(store.palette.colorScheme)
                 .onAppear {
                     appDelegate.bind(store: store)
+                    store.applyThemeToWindows()
                 }
         }
         .windowStyle(.hiddenTitleBar)
@@ -166,8 +167,25 @@ struct GlintApp: App {
                 Button("Flip Horizontal") { store.transform.toggleFlipHorizontal() }
                 Button("Flip Vertical") { store.transform.toggleFlipVertical() }
                 Divider()
+                Menu("Theme") {
+                    ForEach(AppTheme.allCases) { theme in
+                        Button {
+                            store.setTheme(theme)
+                        } label: {
+                            HStack {
+                                Text(theme.displayName)
+                                if store.theme == theme {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                }
+                Button("Cycle Theme") { store.cycleTheme() }
+                Divider()
                 Button("Pin Window on Top") { store.toggleAlwaysOnTop() }
                 Button("Slideshow") { store.toggleSlideshow() }
+                Button("Keyboard Shortcuts") { store.isShortcutsHelpVisible.toggle() }
             }
         }
     }

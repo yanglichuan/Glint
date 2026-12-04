@@ -130,4 +130,17 @@ final class GlintCoreTests: XCTestCase {
         XCTAssertEqual(meta.resolutionText, "3840 × 2160")
         XCTAssertEqual(meta.megapixelsText, "8.3 MP")
     }
+
+    // MARK: - AppTheme
+
+    func testAppThemeCyclingAndMode() {
+        XCTAssertEqual(AppTheme.obsidian.next, .oledBlack)
+        XCTAssertEqual(AppTheme.oledBlack.next, .daylight)
+        XCTAssertEqual(AppTheme.daylight.next, .nordic)
+        XCTAssertEqual(AppTheme.nordic.next, .obsidian)
+        XCTAssertTrue(AppTheme.daylight.isLight)
+        XCTAssertFalse(AppTheme.obsidian.isLight)
+        XCTAssertFalse(AppTheme.oledBlack.isLight)
+        XCTAssertFalse(AppTheme.nordic.isLight)
+    }
 }

@@ -40,7 +40,16 @@ final class ViewerStore: ObservableObject {
     @Published var isColorLoupeActive: Bool = false
     @Published var isSlideshowRunning: Bool = false
     @Published var isSearchFocused: Bool = false
+    @Published var isShortcutsHelpVisible: Bool = false
+    @Published var theme: AppTheme = {
+        let saved = UserDefaults.standard.string(forKey: "glint.theme") ?? ""
+        return AppTheme(rawValue: saved) ?? .obsidian
+    }()
     @Published var toast: ToastMessage?
+
+    var palette: ThemePalette {
+        ThemePalette.palette(for: theme)
+    }
 
     /// Shared playback state so keyboard shortcuts (Space, J/K/L, arrows) work across video/audio.
     @Published var activePlayer: AVPlayer?
@@ -205,6 +214,95 @@ final class ViewerStore: ObservableObject {
         guard !items.isEmpty else { return }
         selectedIndex = items.count - 1
         loadCurrentItem()
+    }
+
+    func selectByOffset(_ delta: Int) {
+        guard !items.isEmpty else { return }
+        let clamped = min(max(0, selectedIndex + delta), items.count - 1)
+        if clamped != selectedIndex {
+            selectedIndex = clamped
+            loadCurrentItem()
+        }
+    }
+
+    func openSelectedFromGrid() {
+        guard viewMode == .grid, currentItem != nil else { return }
+        withAnimation(.easeInOut(duration: 0.16)) {
+            viewMode = .single
+        }
+        loadCurrentItem()
+    }
+
+    /// Smart cascading Esc behavior: closes overlays -> resets zoom -> returns to Grid -> clears filter.
+    func handleEscape() {
+        if isShortcutsHelpVisible {
+            withAnimation(.easeOut(duration: 0.16)) { isShortcutsHelpVisible = false }
+            return
+        }
+        if isColorLoupeActive {
+            isColorLoupeActive = false
+            showToast(icon: "eyedropper.halffull", text: "Color Loupe Off")
+            return
+        }
+        if isInspectorVisible {
+            withAnimation(.easeOut(duration: 0.2)) { isInspectorVisible = false }
+            return
+        }
+        if viewMode == .single {
+            if currentItem?.kind == .image, !transform.isFitToWindow {
+                transform.fitToWindow()
+                showToast(icon: "arrow.up.left.and.arrow.down.right", text: "Fit to Window")
+                return
+            }
+            if currentDirectory != nil {
+                activePlayer?.pause()
+                isPlaying = false
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    viewMode = .grid
+                }
+                return
+            }
+        }
+        if viewMode == .grid {
+            if !query.searchText.isEmpty || query.filter != .all {
+                query.searchText = ""
+                query.filter = .all
+                rebuildVisibleItems(selecting: currentItem?.url)
+                showToast(icon: "line.3.horizontal.decrease.circle", text: "Cleared Filter")
+                return
+            }
+            if let window = NSApp.keyWindow, window.styleMask.contains(.fullScreen) {
+                window.toggleFullScreen(nil)
+                return
+            }
+            if currentItem != nil {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    viewMode = .single
+                }
+            }
+        }
+    }
+
+    // MARK: - Theme Management
+
+    func setTheme(_ newTheme: AppTheme) {
+        theme = newTheme
+        UserDefaults.standard.set(newTheme.rawValue, forKey: "glint.theme")
+        applyThemeToWindows()
+        showToast(icon: newTheme.symbolName, text: "Theme: \(newTheme.displayName)")
+    }
+
+    func cycleTheme() {
+        setTheme(theme.next)
+    }
+
+    func applyThemeToWindows() {
+        let bgColor = palette.windowNSColor
+        let appearance = NSAppearance(named: theme.isLight ? .aqua : .darkAqua)
+        for window in NSApp.windows {
+            window.backgroundColor = bgColor
+            window.appearance = appearance
+        }
     }
 
     // MARK: - Loading Current Media

@@ -61,8 +61,17 @@
 | Shortcut | Action |
 | :--- | :--- |
 | `⌘O` | Open file or folder (or drag & drop anywhere) |
-| `←` / `→` | Previous / Next media item in current directory |
+| `←` / `→` or `A` / `D` | Previous / Next media item in current directory |
+| `↑` / `↓` | Move rows in Grid view (or Prev/Next in Single view) |
+| `Home` / `End` or `[` / `]` | Jump to First / Last item |
+| `PgUp` / `PgDn` | Jump ±5 items |
+| `Enter` | Open selected item from Grid into Single view |
+| `Esc` | **Smart Back**: Close Cheatsheet/Loupe/Inspector → Reset Zoom → Return to Grid → Clear Filter |
 | `G` | Toggle Contact-Sheet Grid view |
+| `/` or `⌘F` | Jump to Grid & focus filename search |
+| `⌥1` – `⌥4` | Quick filter: All / Images / Videos / Audio |
+| `C` | Cycle Theme (**Obsidian** / **OLED Black** / **Daylight** / **Nordic**) |
+| `?` | Toggle Keyboard Shortcuts Cheatsheet overlay |
 | `F` | Toggle bottom Filmstrip |
 | `I` | Toggle Inspector drawer (EXIF, RGB Histogram, Codec specs, Quick Copy) |
 | `⌘C` | Copy Image (or current Video Frame) to Clipboard |
@@ -71,14 +80,17 @@
 | `⌘R` | Reveal current file in Finder |
 | `⌘⌫` | Move current file to Trash |
 | `P` | Toggle Color Loupe (hover RGB, click to copy `#HEX`) |
-| `R` / `H` / `V` | Rotate 90° CW / Flip Horizontal / Flip Vertical |
-| `0` / `1` / `Double-Click` | Fit to Window / Actual Size (100%) |
-| `Space` | Play / Pause video or audio (or toggle Grid on images) |
+| `R` / `⇧R` | Rotate 90° CW / CCW |
+| `H` / `V` | Flip Horizontal / Vertical |
+| `+` / `-` | Zoom In / Zoom Out |
+| `0` / `1` / `2` / `Double-Click` | Fit to Window / 100% / 200% |
+| `Space` / `K` | Play / Pause video or audio (or toggle Grid on images) |
 | `,` / `.` | Step backward / forward 1 video frame |
-| `J` / `K` / `L` | Seek -5s / Play-Pause / Seek +5s |
+| `J` / `L` | Seek -5s / +5s |
 | `M` | Mute / Unmute |
 | `T` | Pin window Always-on-Top |
 | `S` | Start / Stop 3s Slideshow |
+| `⌘Enter` | Toggle Fullscreen |
 
 ---
 

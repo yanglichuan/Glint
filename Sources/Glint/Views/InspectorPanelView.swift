@@ -26,22 +26,23 @@ struct InspectorPanelView: View {
         .frame(width: 286)
         .background(.ultraThinMaterial)
         .overlay(alignment: .leading) {
-            Rectangle().fill(.white.opacity(0.1)).frame(width: 1)
+            Rectangle().fill(store.palette.borderStroke).frame(width: 1)
         }
     }
 
     private var headerRow: some View {
-        HStack {
+        let p = store.palette
+        return HStack {
             Label("Inspector", systemImage: "info.circle")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(p.primaryText)
             Spacer()
             Button(action: { store.isInspectorVisible = false }) {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.65))
+                    .foregroundStyle(p.secondaryText)
                     .frame(width: 22, height: 22)
-                    .background(.white.opacity(0.08), in: Circle())
+                    .background(p.surfaceFill, in: Circle())
             }
             .buttonStyle(.plain)
         }
@@ -72,26 +73,27 @@ struct InspectorPanelView: View {
     }
 
     private func copyTile(icon: String, label: String, shortcut: String?, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        let p = store.palette
+        return Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: icon)
                     .font(.system(size: 11))
-                    .foregroundStyle(Color(red: 0.22, green: 0.74, blue: 0.97))
+                    .foregroundStyle(p.accent)
                 Text(label)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(p.primaryText)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if let shortcut {
                     Text(shortcut)
                         .font(.system(size: 9, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(p.mutedText)
                 }
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 7)
-            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(.white.opacity(0.08), lineWidth: 0.75))
+            .background(p.surfaceFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(p.borderStroke, lineWidth: 0.75))
         }
         .buttonStyle(.plain)
     }
@@ -170,18 +172,19 @@ struct InspectorPanelView: View {
         Text(title.uppercased())
             .font(.system(size: 10, weight: .bold))
             .tracking(0.8)
-            .foregroundStyle(.white.opacity(0.45))
+            .foregroundStyle(store.palette.mutedText)
     }
 
     private func infoRow(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
+        let p = store.palette
+        return HStack(alignment: .top, spacing: 8) {
             Text(label)
                 .font(.system(size: 11))
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(p.secondaryText)
                 .frame(width: 76, alignment: .leading)
             Text(value)
                 .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.92))
+                .foregroundStyle(p.primaryText)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

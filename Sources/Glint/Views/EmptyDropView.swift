@@ -6,13 +6,14 @@ struct EmptyDropView: View {
     let isDropTargeted: Bool
 
     var body: some View {
+        let p = store.palette
         VStack(spacing: 22) {
             ZStack {
                 Circle()
                     .fill(
                         RadialGradient(
                             colors: [
-                                Color(red: 0.22, green: 0.74, blue: 0.97).opacity(0.35),
+                                p.accent.opacity(0.35),
                                 Color(red: 0.51, green: 0.55, blue: 0.97).opacity(0.12),
                                 .clear
                             ],
@@ -27,7 +28,7 @@ struct EmptyDropView: View {
                     .font(.system(size: 46, weight: .ultraLight))
                     .foregroundStyle(
                         LinearGradient(
-                            colors: [Color(red: 0.22, green: 0.74, blue: 0.97), Color(red: 0.51, green: 0.55, blue: 0.97), Color(red: 0.98, green: 0.57, blue: 0.24)],
+                            colors: [p.accent, Color(red: 0.51, green: 0.55, blue: 0.97), Color(red: 0.98, green: 0.57, blue: 0.24)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -37,10 +38,10 @@ struct EmptyDropView: View {
             VStack(spacing: 6) {
                 Text("Glint")
                     .font(.system(size: 28, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(p.primaryText)
                 Text("Drop any image, video, audio file, or folder here")
                     .font(.system(size: 13))
-                    .foregroundStyle(.white.opacity(0.62))
+                    .foregroundStyle(p.secondaryText)
             }
 
             HStack(spacing: 10) {
@@ -54,15 +55,15 @@ struct EmptyDropView: View {
                     .font(.system(size: 13, weight: .medium))
                     .padding(.horizontal, 18)
                     .padding(.vertical, 9)
-                    .background(Color(red: 0.22, green: 0.74, blue: 0.97), in: Capsule())
-                    .foregroundStyle(.black.opacity(0.9))
+                    .background(p.accent, in: Capsule())
+                    .foregroundStyle(p.accentForeground)
             }
             .buttonStyle(.plain)
             .keyboardShortcut("o", modifiers: .command)
 
-            Text("⌘O to Open  •  G Grid  •  I Inspector  •  ⌘C Copy  •  ⇧⌘C Copy Path")
+            Text("⌘O Open  •  G Grid  •  Esc Back  •  C Theme  •  ? Shortcuts")
                 .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.38))
+                .foregroundStyle(p.mutedText)
                 .padding(.top, 6)
         }
         .padding(40)
@@ -70,7 +71,7 @@ struct EmptyDropView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .strokeBorder(
-                    isDropTargeted ? Color(red: 0.22, green: 0.74, blue: 0.97) : .white.opacity(0.08),
+                    isDropTargeted ? p.accent : p.borderStroke,
                     style: StrokeStyle(lineWidth: isDropTargeted ? 2 : 1, dash: [8, 6])
                 )
                 .padding(24)
@@ -79,16 +80,17 @@ struct EmptyDropView: View {
     }
 
     private func formatPill(icon: String, label: String) -> some View {
-        HStack(spacing: 5) {
+        let p = store.palette
+        return HStack(spacing: 5) {
             Image(systemName: icon)
                 .font(.system(size: 11))
-                .foregroundStyle(Color(red: 0.22, green: 0.74, blue: 0.97))
+                .foregroundStyle(p.accent)
             Text(label)
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.white.opacity(0.75))
+                .foregroundStyle(p.secondaryText)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(.white.opacity(0.06), in: Capsule())
+        .background(p.surfaceFill, in: Capsule())
     }
 }

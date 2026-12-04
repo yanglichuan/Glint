@@ -24,7 +24,7 @@ struct FilmstripView: View {
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(.white.opacity(0.14), lineWidth: 0.75)
+                    .stroke(store.palette.borderStroke, lineWidth: 0.75)
             )
             .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
             .onChange(of: store.selectedIndex) { _, _ in
@@ -63,7 +63,7 @@ private struct FilmstripThumbCell: View {
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(isSelected ? Color(red: 0.22, green: 0.74, blue: 0.97) : .white.opacity(0.12), lineWidth: isSelected ? 2 : 0.75)
+                .stroke(isSelected ? store.palette.accent : store.palette.borderStroke, lineWidth: isSelected ? 2 : 0.75)
         )
         .animation(.spring(response: 0.22, dampingFraction: 0.8), value: isSelected)
         .task(id: item.url) {

@@ -10,8 +10,9 @@ struct MainWindowView: View {
     @State private var keyMonitor: Any?
 
     var body: some View {
+        let p = store.palette
         ZStack {
-            Color(red: 0.055, green: 0.062, blue: 0.095)
+            p.canvasBackground
                 .ignoresSafeArea()
 
             HStack(spacing: 0) {
@@ -25,6 +26,11 @@ struct MainWindowView: View {
             }
             .animation(.spring(response: 0.26, dampingFraction: 0.88), value: store.isInspectorVisible)
 
+            if store.isShortcutsHelpVisible {
+                ShortcutsOverlayView()
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
+
             if let toast = store.toast {
                 VStack {
                     Spacer()
@@ -35,6 +41,7 @@ struct MainWindowView: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.92)))
             }
         }
+        .animation(.easeInOut(duration: 0.22), value: store.theme)
         .frame(minWidth: 760, minHeight: 500)
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted, perform: handleDrop)
         .onAppear {
@@ -95,7 +102,8 @@ struct MainWindowView: View {
     }
 
     private var floatingTopBar: some View {
-        HStack(spacing: 10) {
+        let p = store.palette
+        return HStack(spacing: 10) {
             // Space for macOS traffic lights
             Spacer().frame(width: 64)
 
@@ -103,22 +111,22 @@ struct MainWindowView: View {
                 HStack(spacing: 7) {
                     Image(systemName: item.kind.symbolName)
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color(red: 0.22, green: 0.74, blue: 0.97))
+                        .foregroundStyle(p.accent)
 
                     Text(item.name)
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.94))
+                        .foregroundStyle(p.primaryText)
                         .lineLimit(1)
                         .truncationMode(.middle)
 
                     Text("\(store.selectedIndex + 1) / \(store.items.count)")
                         .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.55))
+                        .foregroundStyle(p.secondaryText)
 
                     if let res = store.currentMetadata?.resolutionText {
                         Text("• \(res)")
                             .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.5))
+                            .foregroundStyle(p.mutedText)
                     }
 
                     if item.kind == .image, !store.transform.isFitToWindow {
@@ -126,14 +134,14 @@ struct MainWindowView: View {
                             .font(.system(size: 10, weight: .bold, design: .monospaced))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(Color(red: 0.22, green: 0.74, blue: 0.97).opacity(0.22), in: Capsule())
-                            .foregroundStyle(Color(red: 0.22, green: 0.74, blue: 0.97))
+                            .background(p.accent.opacity(0.22), in: Capsule())
+                            .foregroundStyle(p.accent)
                     }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().stroke(.white.opacity(0.14), lineWidth: 0.75))
+                .overlay(Capsule().stroke(p.borderStroke, lineWidth: 0.75))
             }
 
             Spacer()
@@ -159,6 +167,7 @@ struct MainWindowView: View {
                 } label: {
                     Image(systemName: "doc.on.clipboard")
                         .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(p.primaryText.opacity(0.85))
                         .frame(width: 28, height: 26)
                 }
                 .menuStyle(.borderlessButton)
@@ -182,7 +191,7 @@ struct MainWindowView: View {
                 hudButton(
                     icon: store.viewMode == .grid ? "rectangle.inset.filled" : "square.grid.2x2",
                     isActive: store.viewMode == .grid,
-                    help: "Toggle Grid View (G)"
+                    help: "Toggle Grid View (G / Esc)"
                 ) {
                     withAnimation(.easeInOut(duration: 0.18)) {
                         store.viewMode = store.viewMode == .grid ? .single : .grid
@@ -199,6 +208,29 @@ struct MainWindowView: View {
                     }
                 }
 
+                Menu {
+                    ForEach(AppTheme.allCases) { theme in
+                        Button {
+                            store.setTheme(theme)
+                        } label: {
+                            HStack {
+                                Label(theme.displayName, systemImage: theme.symbolName)
+                                if store.theme == theme {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: store.theme.symbolName)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(p.primaryText.opacity(0.85))
+                        .frame(width: 28, height: 26)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Switch Theme (C)")
+
                 hudButton(
                     icon: store.isAlwaysOnTop ? "pin.fill" : "pin",
                     isActive: store.isAlwaysOnTop,
@@ -214,21 +246,32 @@ struct MainWindowView: View {
                 ) {
                     store.isInspectorVisible.toggle()
                 }
+
+                hudButton(
+                    icon: "questionmark.circle",
+                    isActive: store.isShortcutsHelpVisible,
+                    help: "Keyboard Shortcuts (?)"
+                ) {
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        store.isShortcutsHelpVisible.toggle()
+                    }
+                }
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 4)
             .background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().stroke(.white.opacity(0.14), lineWidth: 0.75))
+            .overlay(Capsule().stroke(p.borderStroke, lineWidth: 0.75))
         }
     }
 
     private func hudButton(icon: String, isActive: Bool = false, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        let p = store.palette
+        return Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(isActive ? Color(red: 0.22, green: 0.74, blue: 0.97) : .white.opacity(0.85))
+                .foregroundStyle(isActive ? p.accent : p.primaryText.opacity(0.85))
                 .frame(width: 28, height: 26)
-                .background(isActive ? Color(red: 0.22, green: 0.74, blue: 0.97).opacity(0.18) : .clear, in: Circle())
+                .background(isActive ? p.accent.opacity(0.18) : .clear, in: Circle())
         }
         .buttonStyle(.plain)
         .help(help)
@@ -246,32 +289,34 @@ struct MainWindowView: View {
     }
 
     private func edgeArrowButton(icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        let p = store.palette
+        return Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.9))
+                .foregroundStyle(p.primaryText.opacity(0.9))
                 .frame(width: 38, height: 38)
                 .background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().stroke(.white.opacity(0.16), lineWidth: 0.75))
-                .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+                .overlay(Circle().stroke(p.borderStroke, lineWidth: 0.75))
+                .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
         }
         .buttonStyle(.plain)
     }
 
     private func toastPill(_ toast: ToastMessage) -> some View {
-        HStack(spacing: 8) {
+        let p = store.palette
+        return HStack(spacing: 8) {
             Image(systemName: toast.icon)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color(red: 0.22, green: 0.74, blue: 0.97))
+                .foregroundStyle(p.accent)
             Text(toast.text)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(p.primaryText)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().stroke(.white.opacity(0.18), lineWidth: 0.75))
-        .shadow(color: .black.opacity(0.4), radius: 14, y: 6)
+        .overlay(Capsule().stroke(p.borderStroke, lineWidth: 0.75))
+        .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
     }
 
     // MARK: - Drag & Drop
@@ -323,6 +368,7 @@ struct MainWindowView: View {
     private func handleKeyEvent(_ event: NSEvent) -> Bool {
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        let rawChars = event.characters ?? ""
 
         if mods == .command {
             return handleCommandKey(chars: chars, keyCode: event.keyCode)
@@ -335,14 +381,31 @@ struct MainWindowView: View {
             store.copyFilename()
             return true
         }
+        if mods == .option {
+            return handleOptionKey(chars: chars)
+        }
         guard mods.isEmpty || mods == .shift else { return false }
-        return handlePlainKey(chars: chars, keyCode: event.keyCode)
+        return handlePlainKey(chars: chars, rawChars: rawChars, isShift: mods == .shift, keyCode: event.keyCode)
+    }
+
+    private func handleOptionKey(chars: String) -> Bool {
+        switch chars {
+        case "1": store.setFilter(.all); store.showToast(icon: "square.grid.2x2", text: "Filter: All"); return true
+        case "2": store.setFilter(.image); store.showToast(icon: "photo", text: "Filter: Images"); return true
+        case "3": store.setFilter(.video); store.showToast(icon: "film", text: "Filter: Videos"); return true
+        case "4": store.setFilter(.audio); store.showToast(icon: "music.note", text: "Filter: Audio"); return true
+        default: return false
+        }
     }
 
     private func handleCommandKey(chars: String, keyCode: UInt16) -> Bool {
         switch chars {
         case "c":
             store.copyPrimaryToClipboard()
+            return true
+        case "f":
+            withAnimation(.easeInOut(duration: 0.18)) { store.viewMode = .grid }
+            store.isSearchFocused = true
             return true
         case "r":
             store.revealInFinder()
@@ -352,6 +415,10 @@ struct MainWindowView: View {
             return true
         case "1":
             store.transform.setActualSize()
+            return true
+        case "2":
+            store.transform.isFitToWindow = false
+            store.transform.scale = 2.0
             return true
         case "=", "+":
             store.transform.zoom(by: 1.25, currentEffectiveScale: 1.0)
@@ -364,11 +431,21 @@ struct MainWindowView: View {
                 store.moveCurrentToTrash()
                 return true
             }
+            if keyCode == 36 { // Cmd + Return -> Toggle Fullscreen
+                NSApp.keyWindow?.toggleFullScreen(nil)
+                return true
+            }
             return false
         }
     }
 
-    private func handlePlainKey(chars: String, keyCode: UInt16) -> Bool {
+    private func handlePlainKey(chars: String, rawChars: String, isShift: Bool, keyCode: UInt16) -> Bool {
+        if rawChars == "?" {
+            withAnimation(.easeOut(duration: 0.16)) {
+                store.isShortcutsHelpVisible.toggle()
+            }
+            return true
+        }
         switch keyCode {
         case 123: // Left arrow
             store.selectPrevious()
@@ -376,30 +453,76 @@ struct MainWindowView: View {
         case 124: // Right arrow
             store.selectNext()
             return true
+        case 126: // Up arrow
+            if store.viewMode == .grid {
+                store.selectByOffset(-4)
+                return true
+            }
+            store.selectPrevious()
+            return true
+        case 125: // Down arrow
+            if store.viewMode == .grid {
+                store.selectByOffset(4)
+                return true
+            }
+            store.selectNext()
+            return true
+        case 115: // Home
+            store.selectFirst()
+            return true
+        case 119: // End
+            store.selectLast()
+            return true
+        case 116: // Page Up
+            store.selectByOffset(-5)
+            return true
+        case 121: // Page Down
+            store.selectByOffset(5)
+            return true
+        case 36, 76: // Return / Enter
+            if store.viewMode == .grid {
+                store.openSelectedFromGrid()
+                return true
+            }
+            return false
         case 49: // Space
             if store.currentItem?.kind == .video || store.currentItem?.kind == .audio {
                 store.togglePlayPause()
             } else {
-                store.viewMode = store.viewMode == .grid ? .single : .grid
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    store.viewMode = store.viewMode == .grid ? .single : .grid
+                }
             }
             return true
-        case 53: // Escape
-            if store.isColorLoupeActive {
-                store.isColorLoupeActive = false
-                return true
-            }
-            if store.viewMode == .grid {
-                store.viewMode = .single
-                return true
-            }
-            return false
+        case 53: // Escape -> Smart cascading back
+            store.handleEscape()
+            return true
         default:
-            return handleLetterShortcut(chars)
+            return handleLetterShortcut(chars, isShift: isShift)
         }
     }
 
-    private func handleLetterShortcut(_ chars: String) -> Bool {
+    private func handleLetterShortcut(_ chars: String, isShift: Bool) -> Bool {
         switch chars {
+        case "a":
+            store.selectPrevious()
+            return true
+        case "d":
+            store.selectNext()
+            return true
+        case "[":
+            store.selectFirst()
+            return true
+        case "]":
+            store.selectLast()
+            return true
+        case "/":
+            withAnimation(.easeInOut(duration: 0.18)) { store.viewMode = .grid }
+            store.isSearchFocused = true
+            return true
+        case "c":
+            store.cycleTheme()
+            return true
         case "g":
             withAnimation(.easeInOut(duration: 0.18)) {
                 store.viewMode = store.viewMode == .grid ? .single : .grid
@@ -430,7 +553,11 @@ struct MainWindowView: View {
             store.toggleSlideshow()
             return true
         case "r":
-            store.transform.rotateClockwise()
+            if isShift {
+                store.transform.rotateCounterClockwise()
+            } else {
+                store.transform.rotateClockwise()
+            }
             return true
         case "h":
             store.transform.toggleFlipHorizontal()
@@ -443,6 +570,16 @@ struct MainWindowView: View {
             return true
         case "1":
             store.transform.setActualSize()
+            return true
+        case "2":
+            store.transform.isFitToWindow = false
+            store.transform.scale = 2.0
+            return true
+        case "=", "+":
+            store.transform.zoom(by: 1.25, currentEffectiveScale: 1.0)
+            return true
+        case "-":
+            store.transform.zoom(by: 0.8, currentEffectiveScale: 1.0)
             return true
         case ",":
             store.stepFrame(forward: false)

@@ -4,6 +4,7 @@ import SwiftUI
 /// Instant Contact-Sheet Grid view for browsing all images, videos, and audio in the active folder.
 struct ContactSheetGridView: View {
     @EnvironmentObject private var store: ViewerStore
+    @FocusState private var isSearchFieldFocused: Bool
     private let columns = [GridItem(.adaptive(minimum: 156, maximum: 220), spacing: 14)]
 
     var body: some View {
@@ -51,6 +52,7 @@ struct ContactSheetGridView: View {
 
     private var filterHeaderBar: some View {
         let counts = store.countsByKind
+        let p = store.palette
         return HStack(spacing: 10) {
             HStack(spacing: 4) {
                 filterPill(.all, count: counts.all)
@@ -59,34 +61,42 @@ struct ContactSheetGridView: View {
                 filterPill(.audio, count: counts.audio)
             }
             .padding(4)
-            .background(.white.opacity(0.06), in: Capsule())
+            .background(p.surfaceFill, in: Capsule())
 
             Spacer()
 
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(p.secondaryText)
                 TextField("Filter filename...", text: Binding(
                     get: { store.query.searchText },
                     set: { store.updateSearchText($0) }
                 ))
+                .focused($isSearchFieldFocused)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12))
+                .foregroundStyle(p.primaryText)
                 .frame(width: 150)
 
                 if !store.query.searchText.isEmpty {
                     Button(action: { store.updateSearchText("") }) {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(p.secondaryText)
                     }
                     .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(.white.opacity(0.08), in: Capsule())
+            .background(p.surfaceFill, in: Capsule())
+            .onChange(of: store.isSearchFocused) { _, focused in
+                if focused {
+                    isSearchFieldFocused = true
+                    store.isSearchFocused = false
+                }
+            }
 
             Menu {
                 ForEach(MediaSortKey.allCases, id: \.self) { key in
@@ -104,9 +114,10 @@ struct ContactSheetGridView: View {
             } label: {
                 Label(store.query.sortKey.title, systemImage: "arrow.up.arrow.down")
                     .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(p.primaryText)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(.white.opacity(0.08), in: Capsule())
+                    .background(p.surfaceFill, in: Capsule())
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
@@ -115,6 +126,7 @@ struct ContactSheetGridView: View {
 
     private func filterPill(_ kind: MediaFilterKind, count: Int) -> some View {
         let isActive = store.query.filter == kind
+        let p = store.palette
         return Button {
             store.setFilter(kind)
         } label: {
@@ -125,12 +137,12 @@ struct ContactSheetGridView: View {
                     .font(.system(size: 12, weight: .medium))
                 Text("\(count)")
                     .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(isActive ? .black.opacity(0.65) : .white.opacity(0.5))
+                    .foregroundStyle(isActive ? p.accentForeground.opacity(0.75) : p.mutedText)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(isActive ? Color(red: 0.22, green: 0.74, blue: 0.97) : .clear, in: Capsule())
-            .foregroundStyle(isActive ? .black : .white.opacity(0.85))
+            .background(isActive ? p.accent : .clear, in: Capsule())
+            .foregroundStyle(isActive ? p.accentForeground : p.primaryText.opacity(0.85))
         }
         .buttonStyle(.plain)
     }
@@ -157,10 +169,11 @@ private struct GridMediaCard: View {
     @State private var isHovered = false
 
     var body: some View {
+        let p = store.palette
         VStack(alignment: .leading, spacing: 6) {
             ZStack(alignment: .topTrailing) {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(.white.opacity(0.06))
+                    .fill(p.surfaceFill)
                     .frame(height: 126)
                     .overlay {
                         if let thumbnail {
@@ -170,7 +183,7 @@ private struct GridMediaCard: View {
                         } else {
                             Image(systemName: item.kind.symbolName)
                                 .font(.system(size: 28, weight: .light))
-                                .foregroundStyle(.white.opacity(0.45))
+                                .foregroundStyle(p.mutedText)
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -182,23 +195,23 @@ private struct GridMediaCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.92))
+                    .foregroundStyle(p.primaryText)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(item.formattedFileSize)
                     .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(p.mutedText)
             }
             .padding(.horizontal, 4)
         }
         .padding(7)
         .background(
             RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .fill(isSelected ? Color(red: 0.22, green: 0.74, blue: 0.97).opacity(0.18) : (isHovered ? .white.opacity(0.07) : .white.opacity(0.03)))
+                .fill(isSelected ? p.accent.opacity(0.18) : (isHovered ? p.surfaceHover : p.surfaceFill))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 15, style: .continuous)
-                .stroke(isSelected ? Color(red: 0.22, green: 0.74, blue: 0.97) : .white.opacity(0.08), lineWidth: isSelected ? 1.5 : 0.75)
+                .stroke(isSelected ? p.accent : p.borderStroke, lineWidth: isSelected ? 1.5 : 0.75)
         )
         .onHover { isHovered = $0 }
         .task(id: item.url) {
